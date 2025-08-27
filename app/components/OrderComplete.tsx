@@ -26,6 +26,7 @@ export default function OrderComplete({
     totalPrice: 150
   });
   const [emailStatus, setEmailStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [designImage, setDesignImage] = useState<string | null>(null);
 
   type Translation = {
     title: string;
@@ -44,11 +45,6 @@ export default function OrderComplete({
     createNewOrder: string;
     supportEmail: string;
     mugType: string;
-    designText: string;
-    designFont: string;
-    designFontSize: string;
-    designColor: string;
-    designImage: string;
     emailSending: string;
     emailSent: string;
     emailError: string;
@@ -74,11 +70,6 @@ export default function OrderComplete({
       createNewOrder: 'Create New Order',
       supportEmail: 'crupandcrafts@proton.me',
       mugType: 'Mug Type',
-      designText: 'Design Text',
-      designFont: 'Font',
-      designFontSize: 'Font Size',
-      designColor: 'Text Color',
-      designImage: 'Design Image',
       emailSending: 'Sending confirmation email...',
       emailSent: 'Confirmation email sent!',
       emailError: 'Error sending email, but order was completed successfully.'
@@ -100,11 +91,6 @@ export default function OrderComplete({
       createNewOrder: 'Создать Новый Заказ',
       supportEmail: 'crupandcrafts@proton.me',
       mugType: 'Тип Кружки',
-      designText: 'Текст Дизайна',
-      designFont: 'Шрифт',
-      designFontSize: 'Размер Шрифта',
-      designColor: 'Цвет Текста',
-      designImage: 'Изображение Дизайна',
       emailSending: 'Отправка подтверждения по email...',
       emailSent: 'Письмо с подтверждением отправлено!',
       emailError: 'Ошибка отправки email, но заказ завершен успешно.'
@@ -126,11 +112,6 @@ export default function OrderComplete({
       createNewOrder: 'Creați o Comandă Nouă',
       supportEmail: 'crupandcrafts@proton.me',
       mugType: 'Tipul Cănii',
-      designText: 'Text Design',
-      designFont: 'Font',
-      designFontSize: 'Dimensiune Font',
-      designColor: 'Culoare Text',
-      designImage: 'Imagine Design',
       emailSending: 'Se trimite email de confirmare...',
       emailSent: 'Email de confirmare trimis!',
       emailError: 'Eroare la trimiterea email-ului, dar comanda a fost finalizată cu succes.'
@@ -139,68 +120,101 @@ export default function OrderComplete({
 
   const t: Translation = translations[language as Language] || translations.en;
 
+  // Function to capture the final design as an image
+  const captureDesignImage = async (): Promise<string | null> => {
+    try {
+      // Create a canvas element to render the final design
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      
+      if (!ctx) return null;
+      
+      // Set canvas dimensions
+      canvas.width = 340;
+      canvas.height = 200;
+      
+      // Draw white background
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      
+      // Draw the mug background
+      const mugImg = new Image();
+      mugImg.src = '/mug-preview.png';
+      
+      await new Promise((resolve) => {
+        mugImg.onload = resolve;
+      });
+      
+      ctx.drawImage(mugImg, 0, 0, canvas.width, canvas.height);
+      
+      // Draw the uploaded image if exists
+      if (design.image) {
+        const img = new Image();
+        img.src = design.image;
+        
+        await new Promise((resolve) => {
+          img.onload = resolve;
+        });
+        
+        const x = design.imagePosition?.x || 16;
+        const y = design.imagePosition?.y || 16;
+        const width = 200 * (design.imageScale || 1);
+        const height = 200 * (design.imageScale || 1);
+        
+        ctx.drawImage(img, x, y, width, height);
+      }
+      
+      // Draw the text if exists
+      if (design.text) {
+        ctx.font = `${design.textStyle?.fontSize || 24}px ${design.textStyle?.fontFamily || 'Arial'}`;
+        ctx.fillStyle = design.textStyle?.color || '#000000';
+        ctx.textBaseline = 'top';
+        
+        const x = design.textStyle?.position?.x || 150;
+        const y = design.textStyle?.position?.y || 150;
+        
+        ctx.fillText(design.text, x, y);
+      }
+      
+      // Return the data URL
+      return canvas.toDataURL('image/png');
+    } catch (error) {
+      console.error('Error capturing design image:', error);
+      return null;
+    }
+  };
+
   // Function to send email using a simple fetch to FormSubmit
-  const sendOrderEmail = async (orderNumber: string) => {
+  const sendOrderEmail = async (orderNumber: string, designImage: string | null) => {
     setEmailStatus('sending');
     try {
       const deliveryDate = new Date();
       deliveryDate.setDate(deliveryDate.getDate() + 2);
 
-      // Mug type translations
-      const mugTypeTranslations = {
-        en: {
-          white: 'Pure White',
-          colored_inside: 'Colored Inside',
-          colored_handle: 'Colored Inside & Handle'
-        },
-        ru: {
-          white: 'Чисто Белая',
-          colored_inside: 'Цветная Внутри',
-          colored_handle: 'Цветная Внутри и Ручка'
-        },
-        ro: {
-          white: 'Albă Pură',
-          colored_inside: 'Colorată Interior',
-          colored_handle: 'Colorată Interior și Mâner'
-        }
-      };
-
-      const mugTypeText = mugTypeTranslations[language as Language]?.[mugType as keyof typeof mugTypeTranslations.en] || mugType;
-
       // Create form data for FormSubmit
       const formData = new FormData();
       
-      // Add all order information
+      // Add only essential order information
       formData.append('_subject', `New Order: ${orderNumber} - ${userInfo.firstName} ${userInfo.lastName}`);
       formData.append('Order Number', orderNumber);
       formData.append('Order Date', new Date().toLocaleString());
-      formData.append('Expected Delivery', deliveryDate.toLocaleDateString(language, { 
-        weekday: 'long', 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
-      }));
       formData.append('Customer Name', `${userInfo.firstName} ${userInfo.lastName}`);
-      formData.append('Email', userInfo.email || 'Not provided');
       formData.append('Phone', userInfo.phone);
-      formData.append('Address', `${userInfo.address}, ${userInfo.city}, ${userInfo.postalCode}, ${userInfo.country}`);
-      formData.append('Mug Type', mugTypeText);
+      formData.append('Address', `${userInfo.address}`);
+      formData.append('Mug Type', mugType);
       formData.append('Quantity', safeOrderData.quantity.toString());
-      formData.append('Unit Price', (safeOrderData.totalPrice / safeOrderData.quantity).toFixed(2));
-      formData.append('Subtotal', safeOrderData.totalPrice.toFixed(2));
-      formData.append('Shipping', '50.00');
       formData.append('Total', (safeOrderData.totalPrice + 50).toFixed(2));
       formData.append('Currency', 'MDL');
-      formData.append('Design Text', design.text || 'No text');
-      formData.append('Design Font', design.textStyle?.fontFamily || 'Arial');
-      formData.append('Design Font Size', `${design.textStyle?.fontSize || 24}px`);
-      formData.append('Design Color', design.textStyle?.color || '#000000');
-      formData.append('Text Position', `X: ${design.textStyle?.position?.x || 150}, Y: ${design.textStyle?.position?.y || 150}`);
-      formData.append('Has Image', design.image ? 'Yes' : 'No');
-      formData.append('Image Position', design.image ? `X: ${design.imagePosition?.x || 16}, Y: ${design.imagePosition?.y || 16}` : 'N/A');
-      formData.append('Image Scale', design.image ? `${(design.imageScale || 1) * 100}%` : 'N/A');
       formData.append('Website', 'Cup & Crafts');
       formData.append('Timestamp', new Date().toISOString());
+
+      // Add design image if available
+      if (designImage) {
+        // Convert data URL to blob
+        const response = await fetch(designImage);
+        const blob = await response.blob();
+        formData.append('design_image', blob, 'design.png');
+      }
 
       // Use FormSubmit (free service) - no registration required
       const response = await fetch('https://formsubmit.co/ajax/crupandcrafts@proton.me', {
@@ -224,14 +238,11 @@ export default function OrderComplete({
         const body = `
 Order Number: ${orderNumber}
 Customer: ${userInfo.firstName} ${userInfo.lastName}
-Email: ${userInfo.email || 'Not provided'}
 Phone: ${userInfo.phone}
-Address: ${userInfo.address}, ${userInfo.city}, ${userInfo.postalCode}, ${userInfo.country}
+Address: ${userInfo.address}
 Mug Type: ${mugType}
 Quantity: ${safeOrderData.quantity}
 Total: ${safeOrderData.totalPrice + 50} MDL
-Design Text: ${design.text || 'No text'}
-Design Font: ${design.textStyle?.fontFamily || 'Arial'}
         `.trim();
         
         window.open(`mailto:crupandcrafts@proton.me?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank');
@@ -253,8 +264,14 @@ Design Font: ${design.textStyle?.fontFamily || 'Arial'}
     const generatedOrderNumber = "CCS" + Date.now().toString().slice(-6);
     setOrderNumber(generatedOrderNumber);
 
-    // Send email when order is complete
-    sendOrderEmail(generatedOrderNumber);
+    // Capture design image and send email
+    const captureAndSend = async () => {
+      const designImage = await captureDesignImage();
+      setDesignImage(designImage);
+      sendOrderEmail(generatedOrderNumber, designImage);
+    };
+    
+    captureAndSend();
   }, [orderData, design, mugType, userInfo, language]);
 
   const totalPrice = safeOrderData.totalPrice + 50;
@@ -348,46 +365,17 @@ Design Font: ${design.textStyle?.fontFamily || 'Arial'}
                 </div>
               </div>
 
-              {/* Design Information */}
-              <div className="mt-6 pt-6 border-t border-gray-200">
-                <h4 className="text-md font-semibold text-gray-800 mb-3">Design Details</h4>
-                {design.text && (
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">{t.designText}:</span>
-                      <span className="font-medium">"{design.text}"</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">{t.designFont}:</span>
-                      <span className="font-medium">{design.textStyle?.fontFamily || 'Arial'}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">{t.designFontSize}:</span>
-                      <span className="font-medium">{design.textStyle?.fontSize || 24}px</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-600">{t.designColor}:</span>
-                      <span 
-                        className="font-medium"
-                        style={{ color: design.textStyle?.color || '#000000' }}
-                      >
-                        {design.textStyle?.color || '#000000'}
-                      </span>
-                    </div>
-                  </div>
-                )}
-                {design.image && (
-                  <div className="mt-3">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">{t.designImage}:</span>
-                      <span className="font-medium">Yes</span>
-                    </div>
-                  </div>
-                )}
-                {!design.text && !design.image && (
-                  <p className="text-sm text-gray-500">No design elements</p>
-                )}
-              </div>
+              {/* Design Preview */}
+              {designImage && (
+                <div className="mt-6 pt-6 border-t border-gray-200">
+                  <h4 className="text-md font-semibold text-gray-800 mb-3">Design Preview</h4>
+                  <img 
+                    src={designImage} 
+                    alt="Design Preview" 
+                    className="w-full rounded-lg border border-gray-200"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="bg-gray-50 rounded-lg p-6">
@@ -395,23 +383,12 @@ Design Font: ${design.textStyle?.fontFamily || 'Arial'}
               <p className="text-gray-700">
                 {userInfo?.firstName} {userInfo?.lastName}<br />
                 {userInfo?.address}<br />
-                {userInfo?.city}, {userInfo?.postalCode}<br />
-                {userInfo?.country}
+                {userInfo?.phone && (
+                  <>
+                    Phone: {userInfo.phone}<br />
+                  </>
+                )}
               </p>
-              
-              {userInfo?.email && (
-                <div className="mt-4">
-                  <span className="text-gray-600">Email: </span>
-                  <span className="text-gray-700">{userInfo.email}</span>
-                </div>
-              )}
-              
-              {userInfo?.phone && (
-                <div className="mt-2">
-                  <span className="text-gray-600">Phone: </span>
-                  <span className="text-gray-700">{userInfo.phone}</span>
-                </div>
-              )}
               
               <div className="mt-4 pt-4 border-t border-gray-200">
                 <h4 className="font-medium text-gray-800 mb-2">{t.expectedDelivery}</h4>
